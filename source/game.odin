@@ -9,60 +9,57 @@ run: bool
 texture: rl.Texture
 texture2: rl.Texture
 texture2_rot: f32
+gamestate: GlobalGameState
+
+
 
 init :: proc() {
+
+	gamestate = GlobalGameState{
+		window_size = {1200, 600},
+		target_fps = 120,
+	}
+
 	run = true
 	rl.SetConfigFlags({.WINDOW_RESIZABLE, .VSYNC_HINT})
-	rl.InitWindow(1280, 720, "Odin + Raylib on the web")
+	rl.InitWindow(gamestate.window_size.x, gamestate.window_size.y, "FruitCatch")
 
-	// Anything in `assets` folder is available to load.
-	texture = rl.LoadTexture("assets/round_cat.png")
+	gamestate.atlas = make(map[string]Atlas);
 
-	// A different way of loading a texture: using `read_entire_file` that works
-	// both on desktop and web. Note: You can import `core:os` and use
-	// `os.read_entire_file`. But that won't work on web. Emscripten has a way
-	// to bundle files into the build, and we access those using this
-	// special `read_entire_file`.
-	if long_cat_data, long_cat_ok := read_entire_file("assets/long_cat.png", context.temp_allocator); long_cat_ok {
-		long_cat_img := rl.LoadImageFromMemory(".png", raw_data(long_cat_data), c.int(len(long_cat_data)))
-		texture2 = rl.LoadTextureFromImage(long_cat_img)
-		rl.UnloadImage(long_cat_img)
-	}
+	gamestate.atlas["W0"] = InitAtlas("assets/ts_fruitcatch.png")
+	AddAnimation(&gamestate.atlas["W0"], Animation{{0, 32}, {16, 16}, 1, 1, false}, "fruit0_fall");
+	AddAnimation(&gamestate.atlas["W0"], Animation{{16, 32}, {16, 16}, 7, 0.5/7, false}, "fruit0_splash");
+
+	AddAnimation(&gamestate.atlas["W0"], Animation{{0, 0}, {32, 32}, 4, 0.4, true}, "player_run");
+	AddAnimation(&gamestate.atlas["W0"], Animation{{0, 0}, {32, 32}, 1, 1, false}, "player_idle0");
+
 }
 
 update :: proc() {
+	gamestate.dt = rl.GetFrameTime()
+
+
+	#partial switch gamestate.state {
+	case .MainMenu:
+		MainMenuUpdate(&gamestate)
+	case .Running:
+		GameUpdate(&gamestate)
+	}
+
 	rl.BeginDrawing()
 	rl.ClearBackground({0, 120, 153, 255})
-	{
-		texture2_rot += rl.GetFrameTime()*50
-		source_rect := rl.Rectangle {
-			0, 0,
-			f32(texture2.width), f32(texture2.height),
-		}
-		dest_rect := rl.Rectangle {
-			300, 220,
-			f32(texture2.width)*5, f32(texture2.height)*5,
-		}
-		rl.DrawTexturePro(texture2, source_rect, dest_rect, {dest_rect.width/2, dest_rect.height/2}, texture2_rot, rl.WHITE)
-	}
-	rl.DrawTextureEx(texture, rl.GetMousePosition(), 0, 5, rl.WHITE)
-	rl.DrawRectangleRec({0, 0, 220, 130}, rl.BLACK)
-	rl.GuiLabel({10, 10, 200, 20}, "raygui works!")
 
-	if rl.GuiButton({10, 30, 200, 20}, "Print to log (see console)") {
-		log.info("log.info works!")
-		fmt.println("fmt.println too.")
-	}
-
-	if rl.GuiButton({10, 60, 200, 20}, "Source code (opens GitHub)") {
-		rl.OpenURL("https://github.com/karl-zylinski/odin-raylib-web")
-	}
-
-	if rl.GuiButton({10, 90, 200, 20}, "Quit") {
-		run = false
+	#partial switch gamestate.state {
+	case .MainMenu:
+		MainMenuDraw(&gamestate)
+	case .Running:
+		GameDraw(&gamestate)
+	case .GameOver:
+		GameOverMenuDraw(&gamestate)
 	}
 
 	rl.EndDrawing()
+
 
 	// Anything allocated using temp allocator is invalid after this.
 	free_all(context.temp_allocator)
@@ -71,10 +68,13 @@ update :: proc() {
 // In a web build, this is called when browser changes size. Remove the
 // `rl.SetWindowSize` call if you don't want a resizable game.
 parent_window_size_changed :: proc(w, h: int) {
-	rl.SetWindowSize(c.int(w), c.int(h))
+	// rl.SetWindowSize(c.int(w), c.int(h))
 }
 
 shutdown :: proc() {
+	for i in gamestate.atlas {
+		DestroyAtlas(&gamestate.atlas[i]);
+	}
 	rl.CloseWindow()
 }
 
